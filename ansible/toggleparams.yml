@@ -1,0 +1,38 @@
+To achieve dynamic parameter selection in Ansible based on a `bootstrap` value, do not use `hosts.ini` for toggling. Instead, define all parameter sets in group or host variables (YAML or INI), and use a playbook variable (e.g., `bootstrap: true/false`) to select the correct set.
+  
+  **Example structure:**
+
+- `hosts.ini` (inventory):
+     Just define your hosts/groups as usual.
+
+- `group_vars/prod.yml`:
+     ```yaml
+     prod_params_bootstrap_true:
+       param1: valueA
+       param2: valueB
+
+     prod_params_bootstrap_false:
+       param1: valueC
+       param2: valueD
+     ```
+
+- Playbook logic:
+  ```yaml
+  - hosts: prod
+    vars:
+      bootstrap: true  # or false, can be set via --extra-vars
+    tasks:
+      - name: Set selected params
+        set_fact:
+          selected_params: "{{ prod_params_bootstrap_true if bootstrap else prod_params_bootstrap_false }}"
+
+      - name: Use selected params
+        debug:
+          var: selected_params
+  ```
+
+  **Explanation:**
+- All parameter sets are defined in `group_vars`.
+- The playbook sets `bootstrap` (can be overridden).
+- `set_fact` chooses the correct parameter set based on `bootstrap`.
+- Pass `selected_params` to your roles/tasks as needed.

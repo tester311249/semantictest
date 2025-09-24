@@ -1,0 +1,53 @@
+pipeline {
+    agent { kubernetes { label 'k8s-agent' } }
+    stages {
+        stage('Get Node List') {
+            steps {
+                script {
+                    env.NODE_LIST = sh(
+                        script: "kubectl get nodes -o name | sed 's|node/||g'",
+                        returnStdout: true
+                    ).trim().split('\n')
+                }
+            }
+        }
+        stage('Run Commands on All Nodes') {
+            steps {
+                script {
+                    for (nodeName in env.NODE_LIST) {
+                        echo "Running commands on node: ${nodeName}"
+                        // Example: Clean /maven cache using kubectl debug (K8s 1.18+)
+                        sh """
+                        kubectl debug node/${nodeName} --image=alpine -- chroot /host sh -c 'rm -rf /maven/*'
+                        """
+                        // Add more commands as needed, e.g.:
+                        // sh "kubectl debug node/${nodeName} --image=alpine -- chroot /host sh -c 'echo Hello from \$(hostname)'"
+                    }
+                }
+            }
+        }
+    }
+    stage('Run Commands on All Nodes') {
+        steps {
+            script {
+                def nodes = env.NODE_LIST
+                def branches = [:]
+                def COMMANDS = "rm -rf /maven/*"
+                for (def node : nodes) {
+                    branches[node] = {
+                        sh """
+                            kubectl debug node/${node} --image=busybox -- sleep 60 &
+                            sleep 5
+                            POD_NAME=\$(kubectl get pods -o name | grep node-debugger | grep ${node} | head -n1 | cut -d/ -f2)
+                            # Wait for pod to be ready
+                            kubectl wait --for=condition=Ready pod/\$POD_NAME --timeout=30s
+                            kubectl exec \$POD_NAME -- sh -c "${COMMANDS}"
+                            kubectl delete pod \$POD_NAME
+                        """
+                    }
+                }
+                parallel branches
+            }
+        }
+    }
+}

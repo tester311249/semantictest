@@ -1,0 +1,38 @@
+{
+  "DEV": {
+    "key": "test-key-one",
+    "keyPub": ["test-key-one.pub"],
+    "keyPass": "test-key-pass",
+    "annotations": [
+      "test-annotation-one",
+      "test-annotation-two"
+    ]
+  },
+  "PRE": {
+    "key": "pre-key-one",
+    "keyPub": ["pre-key-one.pub"],
+    "keyPass": "pre-key-pass",
+    "annotations": [
+      "pre-annotation-one",
+      "pre-annotation-two"
+    ]
+  },
+  "TST": {
+    "key": "tst-key-one",
+    "keyPub": ["tst-key-one.pub"],
+    "keyPass": "tst-key-pass",
+    "annotations": [
+      "tst-annotation-one",
+      "tst-annotation-two"
+    ]
+  },
+  "PRD": {
+    "key": "prd-key-one",
+    "keyPub": ["prd-key-one.pub"],
+    "keyPass": "prd-key-pass",
+    "annotations": [
+      "prd-annotation-one",
+      "prd-annotation-two"
+    ]
+  }
+}

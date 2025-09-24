@@ -1,0 +1,27 @@
+
+{
+  "PRE": {
+    "key": "mb4-pre-elegible-pkey",
+    "keyPub": "mb4-pre-elegible-pub;mb4-pre-elegible-pub2",
+    "keyPass": "mb4-pre-elegible-pass",
+    "annotations": "mb4-pre-elegible-annotation-one;mb4-pre-elegible-annotation-two"
+  },
+  "DEV": {
+    "key": "mb4-dev-elegible-pkey",
+    "keyPub": "mb4-dev-elegible-pub;mb4-dev-elegible-pub2",
+    "keyPass": "mb4-dev-elegible-pass",
+    "annotations": "mb4-dev-elegible-annotation-one;mb4-dev-elegible-annotation-two"
+  },
+  "TST": {
+    "key": "mb4-tst-elegible-pkey",
+    "keyPub": "mb4-tst-elegible-pub;mb4-tst-elegible-pub2",
+    "keyPass": "mb4-tst-elegible-pass",
+    "annotations": "mb4-tst-elegible-annotation-one;mb4-tst-elegible-annotation-two"
+  },
+  "PRO": {
+    "key": "mb4-pro-elegible-pkey",
+    "keyPub": "mb4-pro-elegible-pub;mb4-pro-elegible-pub2",
+    "keyPass": "mb4-pro-elegible-pass",
+    "annotations": "mb4-pro-elegible-annotation-one;mb4-pro-elegible-annotation-two"
+  }
+}

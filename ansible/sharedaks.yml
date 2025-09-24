@@ -1,0 +1,8 @@
+ab-namespace:
+  namespaces:
+    - name: edb
+      capability:
+        istio: true
+
+aib-digital-signature:
+  bootstrap: false

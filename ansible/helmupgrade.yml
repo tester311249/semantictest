@@ -1,0 +1,46 @@
+- name: Helm upgarde a Release
+  ansible.builtin.shell: >
+    helm upgrade  {{ release_name }} . {{ values_to_apply }} --install --wait {{ helm-upgrade_release_flags | default('--debug)}} nexus/{{ project }}
+  args:
+    chdir: "{{ helm_working_dir }}"
+  register: result
+  ignore_errors: true
+
+- name: Conditionally fetch secrets and set helm_extra_args
+  block:
+      - name: Fetch CA_BUNDLE from Azure Key Vault
+        ansible.builtin.shell: |
+          az keyvault secret show --vault-name "{{ keyvault_name }}" --name "CA_BUNDLE_VARIABLE_NAME" --query value -o tsv
+        register: ca_bundle_secret
+        changed_when: false
+
+      - name: Fetch TLS_KEY from Azure Key Vault
+        ansible.builtin.shell: |
+          az keyvault secret show --vault-name "{{ keyvault_name }}" --name "TLS_KEY_VARIABLE_NAME" --query value -o tsv
+        register: tls_key_secret
+        changed_when: false
+
+      - name: Set CA_BUNDLE and TLS_KEY variables
+        set_fact:
+          CA_BUNDLE_VARIABLE_NAME: "{{ ca_bundle_secret.stdout }}"
+          TLS_KEY_VARIABLE_NAME: "{{ tls_key_secret.stdout }}"
+
+      - name: Set helm_extra_args for bootstrap
+        set_fact:
+          helm_extra_args: >-
+            --set caBundle={{ CA_BUNDLE_VARIABLE_NAME }}
+            --set-file tlsKey={{ TLS_KEY_VARIABLE_NAME }}
+    when: bootstrap | bool
+
+  - name: Set helm_extra_args to empty if not bootstrap
+    set_fact:
+      helm_extra_args: ""
+    when: not bootstrap | bool
+
+  - name: Helm upgrade a Release
+    ansible.builtin.shell: >
+      helm upgrade {{ release_name }} . {{ helm_extra_args }} --install --wait {{ helm-upgrade_release_flags | default('--debug')}} nexus/{{ project }}
+    args:
+      chdir: "{{ helm_working_dir }}"
+    register: result
+    ignore_errors: true

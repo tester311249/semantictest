@@ -1,0 +1,44 @@
+- name: Fetch secrets from vault
+  ansible.builtin.shell: |
+    az keyvault secret show --vault-name "{{ vault_path }}" --name "{{ item }}" --query value -o tsv
+  loop: "{{ secret_names }}"
+  register: fetched_secrets
+- name: Set secrets
+  set_fact:
+    env_secrets: >-
+      {{
+      dict(
+      secret_names | zip(
+      fetched_secrets.results | map(attribute='ansible_facts') | map(attribute='stdout'|list
+      )
+      )
+      }}
+- name: Load config3.json
+  ansible.builtin.include_vars:
+    file: semantictest/ansible/config3.json
+    name: env_config
+
+- name: Loop over environments
+  vars:
+    environments: ["PRE", "DEV", "TST", "PRO"]
+    loop: "{{ environments }}"
+    loop_control:
+      loop_var: env_name
+      tasks:
+          - name: Set current environment config
+            set_fact:
+              current_env: "{{ env_config[env_name] }}"
+
+          - name: Split keyPub into list
+            set_fact:
+              keypub_list: "{{ current_env.keyPub.split(';') }}"
+
+          - name: Build list of secrets to fetch
+            set_fact:
+              secret_names: "{{ keypub_list + [current_env.keyPass] }}"
+
+          - name: Fetch secrets from Azure Key Vault
+            ansible.builtin.shell: |
+              az keyvault secret show --vault-name <your-keyvault-name> --name "{{ item }}" --query value -o tsv
+            loop: "{{ secret_names }}"
+            register: fetched_secrets_{{ env_name }}

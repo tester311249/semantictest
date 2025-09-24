@@ -1,0 +1,16 @@
+{
+  "DEV":
+    {
+      "key": "test-key-one",
+      "keyPub": "test-key-two-pub;test-key-three-pub",
+      "keyPass": "test-key-one-pass",
+      "annotation": "test-key-two-annotation;test-key-three-annotation"
+    },
+  "TST":
+    {
+      "key": "test-key-one",
+      "keyPub": "test-key-two-pub;test-key-three-pub",
+      "keyPass": "test-key-one-pass",
+      "annotation": "test-key-two-annotation;test-key-three-annotation"
+    }
+}

@@ -1,0 +1,250 @@
+- name: Create annotation JSON
+  ansible.builtin.shell: |
+    set -e
+    ENV_LIST="{{ VALID_ENV_LIST }}"
+    ANNOTATION_MAP="{}"
+    for ENV in $(echo $ENV_LIST | tr ',' ' '); do
+      # Get Key Vault names (keyAnnotations) for the environment
+      KEY_ANNOTATIONS=$(your_command_to_get_keyvault_names "$ENV")
+      for KEY_ANNOTATION in $(echo $KEY_ANNOTATIONS | tr ';' ' '); do
+        KEY_ID=$(az keyvault secret show --vault-name "$KEY_ANNOTATION" --name "secret_username" --query value -o tsv)
+        KEY_VALUE=$(az keyvault secret show --vault-name "$KEY_ANNOTATION" --name "secret_password" --query value -o tsv)
+        PUB_KEY=$(echo "$KEY_ANNOTATION" | sed 's/-annotation$/-pub/')
+        ANNOTATION_MAP=$(echo $ANNOTATION_MAP | jq --arg k "$PUB_KEY" --arg id "$KEY_ID" --arg val "$KEY_VALUE" '. + {($k): {($id): $val}}')
+      done
+    done
+    echo $ANNOTATION_MAP > annotations.json
+  environment:
+    VALID_ENV_LIST: "{{ lookup('env', 'VALID_ENV_LIST') }}"
+  args:
+    executable: /bin/bash
+  register: annotation_json_result
+
+
+- name: Load annotation config
+  community.general.read_json:
+    path: semantictest/ansible/config2.json
+  register: annotation_config
+
+- name: Create annotation JSON for selected environment
+  ansible.builtin.shell: |
+    set -e
+    ENV="{{ ENV_LIST }}"
+    ANNOTATIONS="{{ annotation_config.content[ENV].annotations | join(';') }}"
+    ANNOTATION_MAP="{}"
+    for KEY_ANNOTATION in $(echo $ANNOTATIONS | tr ';' ' '); do
+      KEY_ID=$(az keyvault secret show --vault-name "$KEY_ANNOTATION" --name "secret_username" --query value -o tsv)
+      KEY_VALUE=$(az keyvault secret show --vault-name "$KEY_ANNOTATION" --name "secret_password" --query value -o tsv)
+      PUB_KEY=$(echo "$KEY_ANNOTATION" | sed 's/-annotation$/-pub/')
+      ANNOTATION_MAP=$(echo $ANNOTATION_MAP | jq --arg k "$PUB_KEY" --arg id "$KEY_ID" --arg val "$KEY_VALUE" '. + {($k): {($id): $val}}')
+    done
+    echo $ANNOTATION_MAP
+  args:
+    executable: /bin/bash
+  environment:
+    ENV_LIST: "{{ lookup('env', 'ENV_LIST') }}"
+  register: annotation_json_result
+
+- name: Process public keys from config
+  vars:
+    config: "{{ lookup('file', 'semantictest/ansible/configjen.yml') | from_json }}"
+    envs_to_process: "{{ config.keys() | list }}"
+  loop: "{{ envs_to_process }}"
+  loop_control:
+    loop_var: env_name
+  tasks:
+    - name: Get public keys for environment
+      set_fact:
+        pub_keys: "{{ config[env_name]['keyPub'].split(';') }}"
+
+    - name: Add public key credentials and Helm args
+      loop: "{{ pub_keys }}"
+      loop_control:
+        loop_var: key_pub
+      set_fact:
+        credentials_list: "{{ credentials_list | default([]) + [ {'credentials_id': key_pub, 'variable': key_pub | replace('-', '_') | upper } ] }}"
+        helm_args: "{{ helm_args | default([]) + [ '--set-file ab-digital-signature.jenkins.cm.' ~ key_pub ~ '=${' ~ (key_pub | replace('-', '_') | upper) ~ '}' ] }}"
+
+# File: your_role_name/tasks/main.yml
+- name: Download secret file from Azure Key Vault
+  ansible.builtin.shell: |
+    az keyvault secret download --vault-name "{{ key_pub }}" --name "secret_file" --file "/tmp/{{ key_pub }}.pem"
+  args:
+    executable: /bin/bash
+  loop: "{{ pub_keys }}"
+  loop_control:
+    loop_var: key_pub
+
+- name: Add public key credentials and Helm args
+  set_fact:
+    credentials_list: "{{ credentials_list | default([]) + [ {'credentials_id': key_pub, 'variable': key_pub | replace('-', '_') | upper } ] }}"
+    helm_args: "{{ helm_args | default([]) + [ '--set-file ab-digital-signature.jenkins.cm.' ~ key_pub ~ '=/tmp/' ~ key_pub ~ '.pem' ] }}"
+  loop: "{{ pub_keys }}"
+  loop_control:
+    loop_var: key_pub
+
+- name: Retrieve secret value from Azure Key Vault
+  ansible.builtin.shell: |
+    az keyvault secret show --vault-name "{{ key_pub }}" --name "secret_file" --query value -o tsv
+  args:
+    executable: /bin/bash
+  register: secret_value_result
+
+- name: Add public key credentials and Helm args with secret value
+  set_fact:
+    credentials_list: "{{ credentials_list | default([]) + [ {'credentials_id': key_pub, 'variable': key_pub | replace('-', '_') | upper } ] }}"
+    helm_args: "{{ helm_args | default([]) + [ '--set ab-digital-signature.jenkins.cm.' ~ key_pub ~ '=' ~ secret_value_result.stdout ] }}"
+  loop: "{{ pub_keys }}"
+  loop_control:
+    loop_var: key_pub
+
+- name: Retrieve secret values from Azure Key Vault for all pub_keys
+  ansible.builtin.shell: |
+    az keyvault secret show --vault-name "{{ item }}" --name "secret_file" --query value -o tsv
+  args:
+    executable: /bin/bash
+  loop: "{{ pub_keys }}"
+  loop_control:
+    loop_var: key_pub
+  register: secret_values
+
+- name: Add public key credentials and Helm args with secret values
+  set_fact:
+    credentials_list: >-
+      {{ credentials_list | default([]) +
+         [ {'credentials_id': item.key_pub, 'variable': item.key_pub | replace('-', '_') | upper } for item in
+           secret_values.results | zip(pub_keys | map('extract', {'key_pub': None})) ] }}
+    helm_args: >-
+      {{ helm_args | default([]) +
+         [ '--set ab-digital-signature.jenkins.cm.' ~ pub_keys[loop.index0] ~ '=' ~ item.stdout
+           for loop, item in secret_values.results | enumerate ] }}
+
+- name: Build Helm args with secret values
+  set_fact:
+    helm_args: "{{ helm_args | default([]) + [ '--set ab-digital-signature.jenkins.cm.' ~ pub_keys[item.0] ~ '=' ~ item.1.stdout ] }}"
+  loop: "{{ range(0, pub_keys | length) | list }}"
+  vars:
+    item: [ "{{ item }}", "{{ secret_values.results[item] }}" ]
+
+- name: Build Helm args with secret values
+  set_fact:
+    helm_args: "{{ helm_args | default([]) + [ '--set ab-digital-signature.jenkins.cm.' ~ item.0 ~ '=' ~ item.1.stdout ] }}"
+  loop: "{{ pub_keys | zip(secret_values.results) | list }}"
+  loop_control:
+    loop_var: item
+- name: Retrieve secret values from Azure Key Vault for all pub_keys
+  ansible.builtin.shell: |
+    az keyvault secret show --vault-name "{{ key_pub }}" --name "secret_file" --query value -o tsv
+  args:
+    executable: /bin/bash
+  loop: "{{ pub_keys }}"
+  loop_control:
+    loop_var: key_pub
+  register: secret_values
+
+- name: Set env_secrets as a mapping of key_pub to secret value
+  set_fact:
+    env_secrets: >-
+      {{
+        dict(pub_keys | zip(secret_values.results | map(attribute='stdout') | list))
+      }}
+
+- name: Build Helm args with secret values from env_secrets
+  set_fact:
+    helm_args: "{{ helm_args | default([]) + [ "--set 'ab-digital-signature.jenkins.cm. ~ key_pub ~ '=' ~ env_secrets[key_pub] "'"] | join(' ')}}"
+  loop: "{{ pub_keys }}"
+  loop_control:
+    loop_var: key_pub
+- name: Build Helm args with secret values from env_secrets
+  set_fact:
+    helm_args: >-
+        {{
+          pub_keys
+          | map('regex_replace', '^(.*)$', "--set '..ab-digital-signature.jenkins.cm.\\1=" ~ env_secrets[\\1] ~ "'")
+          | join(' ')
+        }}
+  loop: "{{ pub_keys }}"
+  loop_control:
+    loop_var: key_pub
+
+
+# File: your_role/tasks/main.yml
+- name: Split semicolon-separated values into lists
+  set_fact:
+    signature_public_keys: "{{ secret_map.signature_public_key.split(';') }}"
+    signature_annotations: "{{ secret_map.signature_annotations.split(';') }}"
+    caBundle: "{{ secret_map.caBundle }}"
+    tlsKey: "{{ secret_map.tlsKey }}"
+    tlsCert: "{{ secret_map.tlsCert }}"
+
+- name: Fetch public key secrets from Azure Key Vault
+  ansible.builtin.shell: |
+    az keyvault secret show --vault-name "{{ item }}" --name "secret_file" --query value -o tsv
+  args:
+    executable: /bin/bash
+  loop: "{{ signature_public_keys }}"
+  loop_control:
+    loop_var: key_pub
+  register: public_key_secrets
+
+- name: Set public key secrets as a map
+  set_fact:
+    public_key_secret_map: "{{ dict(signature_public_keys | zip(public_key_secrets.results | map(attribute='stdout') | list)) }}"
+
+- name: Fetch annotation secrets from Azure Key Vault
+  ansible.builtin.shell: |
+    az keyvault secret show --vault-name "{{ item }}" --name "secret_file" --query value -o tsv
+  args:
+    executable: /bin/bash
+  loop: "{{ signature_annotations }}"
+  loop_control:
+    loop_var: annotation
+  register: annotation_secrets
+
+- name: Set annotation secrets as a map
+  set_fact:
+    annotation_secret_map: "{{ dict(signature_annotations | zip(annotation_secrets.results | map(attribute='stdout') | list)) }}"
+
+# Now you can use public_key_secret_map, annotation_secret_map, caBundle, tlsKey, tlsCert in subsequent tasks
+yaml
+- name: Fetch caBundle, tlsKey, and tlsCert from Azure Key Vault
+  ansible.builtin.shell: |
+    az keyvault secret show --vault-name "{{ item.vault_name }}" --name "secret_file" --query value -o tsv
+  args:
+    executable: /bin/bash
+  loop:
+    - { name: "caBundle", vault_name: "{{ secret_map.caBundle }}" }
+    - { name: "tlsKey", vault_name: "{{ secret_map.tlsKey }}" }
+    - { name: "tlsCert", vault_name: "{{ secret_map.tlsCert }}" }
+  loop_control:
+    loop_var: item
+  register: cert_secrets
+
+- name: Set caBundle, tlsKey, and tlsCert as facts
+  set_fact:
+    caBundle_value: "{{ cert_secrets.results[0].stdout }}"
+    tlsKey_value: "{{ cert_secrets.results[1].stdout }}"
+    tlsCert_value: "{{ cert_secrets.results[2].stdout }}"
+
+- name: Fetch caBundle, tlsKey, and tlsCert from Azure Key Vault
+  ansible.builtin.shell: |
+    {% if item.name == 'caBundle' %}
+    az keyvault secret show --vault-name "{{ item.vault_name }}" --name "secret_file" --query value -o tsv
+    {% else %}
+    az keyvault secret download --vault-name "{{ item.vault_name }}" --name "secret_file" --file "/tmp/{{ item.name }}.pem"
+    {% endif %}
+  args:
+    executable: /bin/bash
+  loop:
+    - { name: "caBundle", vault_name: "{{ secret_map.caBundle }}" }
+    - { name: "tlsKey", vault_name: "{{ secret_map.tlsKey }}" }
+    - { name: "tlsCert", vault_name: "{{ secret_map.tlsCert }}" }
+  loop_control:
+    loop_var: item
+  register: cert_secrets
+
+- name: Set caBundle, tlsKey, and tlsCert as facts
+  set_fact:
+    caBundle_value: "{{ cert_secrets.results[0].stdout }}"
+    tlsKey_file: "/tmp/tlsKey.pem"
+    tlsCert_file: "/tmp/tlsCert.pem"

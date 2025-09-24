@@ -1,0 +1,31 @@
+---
+- hosts: prod
+  vars:
+    bootstrap: true   # or false, can be overridden with --extra-vars
+    valuestream: cards  # set to cards, payments, or meniga when bootstrap is false
+  tasks:
+    - name: Set selected params
+      set_fact:
+        selected_params: >-
+          {{ bootstrap_params if bootstrap else
+             (lookup('vars', valuestream | default('all)) }}
+
+    - name: Use selected params
+      debug:
+        var: selected_params
+
+bootstrap_params:
+  param1: bootstrapA
+  param2: bootstrapB
+
+cards_params:
+  param1: cardsA
+  param2: cardsB
+
+payments_params:
+  param1: paymentsA
+  param2: paymentsB
+
+meniga_params:
+  param1: menigaA
+  param2: menigaB
